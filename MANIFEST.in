@@ -1,0 +1,10 @@
+include README.md RELEASING.md CHANGELOG.md
+recursive-include tests *.py
+include conftest.py .gitattributes .gitignore
+recursive-include scripts *.py *.ps1
+recursive-include .github/workflows *.yml
+prune .test-tmp
+prune .test-runs
+exclude .env .env.*
+global-exclude *.secret *.py[cod]
+recursive-include docs *.md

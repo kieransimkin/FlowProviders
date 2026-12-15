@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "FlowProviders"
+version = "0.1.0"
+description = "Bounded hosted model API transports, model discovery, pricing and secret-aware configuration"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["httpx>=0.28,<1"]
+authors = [{name = "Kieran Simkin"}]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+encryption = ["cryptography>=44,<51"]
+dev = ["pytest>=8.3,<10", "build>=1.2,<2", "twine>=6,<8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["flowproviders*"]
+
+[tool.setuptools.package-data]
+flowproviders = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config -ra"
