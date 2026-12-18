@@ -33,3 +33,8 @@ flowproviders = ["py.typed"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers --strict-config -ra"
+
+[project.urls]
+Homepage = "https://kieransimkin.co.uk/danceflow/flowproviders/"
+Repository = "https://github.com/kieransimkin/FlowProviders"
+Issues = "https://github.com/kieransimkin/FlowProviders/issues"
