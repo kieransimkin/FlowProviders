@@ -24,6 +24,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python scripts/check_checkout.py
       - run: python -m pip install '.[dev,encryption]'
+      - run: python scripts/generate_provider_coverage.py --check
       - run: python -m pytest -q
       - run: python -m build
       - run: python -m twine check --strict dist/*

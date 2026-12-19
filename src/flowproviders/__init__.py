@@ -25,6 +25,10 @@ from .contracts import (
 )
 from .encrypted_store import EncryptedSecretStore
 from .pricing import ModelPrice, PriceBook
+from .catalog import access_routes, get_provider, list_providers
+from .bridge_server import BridgeApplication
+from .universal import JobWaitCancelled, JobWaitTimeout, UniversalAdapter, UniversalProviderClient
+from .universal_types import AccessPlan, Artifact, InferenceRequest, InferenceResult, InputFile, ProviderModel, ProviderSpec
 
 __all__ = [
     "PROVIDERS",
@@ -52,4 +56,7 @@ __all__ = [
     "credential_reference",
     "provider_definition",
     "is_known_non_text_model",
+    "AccessPlan", "Artifact", "BridgeApplication", "InferenceRequest", "InferenceResult", "InputFile",
+    "JobWaitCancelled", "JobWaitTimeout", "ProviderModel", "ProviderSpec",
+    "UniversalAdapter", "UniversalProviderClient", "access_routes", "get_provider", "list_providers",
 ]
