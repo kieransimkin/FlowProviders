@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "FlowProviders"
-version = "0.1.0"
-description = "Bounded hosted model API transports, model discovery, pricing and secret-aware configuration"
+version = "0.2.0"
+description = "Universal AI provider adapters for language, images, audio, video, 3D, MCP and local inference"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["httpx>=0.28,<1"]
@@ -28,7 +28,10 @@ where = ["src"]
 include = ["flowproviders*"]
 
 [tool.setuptools.package-data]
-flowproviders = ["py.typed"]
+flowproviders = ["py.typed", "data/*.json"]
+
+[project.scripts]
+flowproviders = "flowproviders.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

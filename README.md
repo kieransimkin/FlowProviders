@@ -1,129 +1,211 @@
 # FlowProviders
 
-A Python 3.12+ library for remote model discovery and bounded text inference. It
-has no dependency on Potbot, its database, agent framework, local inference
-runtime or workspace state. The library is distributed independently and
-Potbot consumes its released wheel. Install from PyPI after the first publication,
-or build the package from a local checkout:
+A Python 3.12+ universal AI provider interface for language, retrieval, images,
+speech, music, video, 3D, official MCP tools and operator-managed local inference.
+It has no dependency on Potbot, RasterMoves, an agent framework or a model runtime.
+The package keeps its original bounded text streaming API and adds native
+multimodal requests, durable jobs and artifacts.
+
+This branch prepares **0.2.0**. Build and install the reviewed wheel from this
+checkout; the version is available from PyPI only after a separate release:
 
 ```sh
-python -m pip install 'FlowProviders[encryption]==0.1.0'
-# Local development before publication:
 python -m pip install -e '.[dev,encryption]'
 python -m pytest
 python -m build
 ```
 
-The distribution name is `FlowProviders` and the Python import namespace is
-`flowproviders`. No Potbot source is bundled. See [RELEASING.md](RELEASING.md)
-for the first-release procedure.
+The distribution is `FlowProviders`; the Python import is `flowproviders`.
+See [RELEASING.md](RELEASING.md) for the release process and
+[repository hygiene](docs/repository-hygiene.md) for cross-platform development.
 
-## Adapter contract
+## Universal interface
 
-Every bound adapter implements `ModelProvider`:
-
-- `definition`: identity, fixed API destinations, supported protocols and pricing source.
-- `configuration_schema()`: typed configuration variables, defaults, choices, secret
-  and encrypted-storage flags, environment overrides and opaque secret references.
-- `list_models()`: bounded paginated metadata discovery, model IDs, modality and
-  capability hints, token limits, and price records when known.
-- `get_model_cost(model, catalog=None)`: price for an exact discovered model, or `None`.
-  Passing a previously fetched catalogue avoids repeating the network request.
-- `stream(request, operation_id, cancelled=None, before_dispatch=None)`: bounded
-  request/response streaming and provider-reported usage. The host must supply an
-  explicit disclosure authorizer before generation is possible.
-- `stop(operation_id)`: stop local transport activity; does not claim remote
-  execution or billing was cancelled.
-
-The native adapters support OpenAI (Responses and Chat Completions), Anthropic
-(Messages), Gemini (generateContent streaming), xAI (Responses and Chat
-Completions), and EvoLink (native routes plus Chat Completions). Additional
-OpenAI-compatible services are registered by exact `compatible-*` ID and
-operator-approved API root. Catalogue metadata does not qualify a model for
-reasoning or coding, and media-only catalogue entries are not text-generation
-routes. Native tool-call encoding and terminal stream decoding are reusable;
-tool admission and execution stay in the host.
-
-## Configuration and credentials
-
-All built-in providers declare an `api_key` variable with `secret=True` and
-`encrypted=True`. The original environment variable names are retained:
-`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY` and
-`EVOLINK_API_KEY`. Compatible services also declare `base_url` (required) and
-`output_limit_field` (optional, `max_tokens` or `max_completion_tokens`). Their
-existing `POTBOT_COMPATIBLE_*_API_KEY` variable names remain supported.
-
-`ProviderConfiguration.configure` validates public settings before saving a
-supplied key through a `SecretStore`. Its public representation contains only
-opaque references and public options. Environment overrides are resolved at use
-time and are not copied into persistent storage. The application is responsible
-for supplying a secure vault implementation. Potbot continues using its native
-credential store, including host custody where configured. No credential
-migration or new password is required.
-
-For standalone use, `EncryptedSecretStore` offers authenticated Fernet encryption
-at rest with atomic writes and an externally managed master key. Retrieve that
-key from an OS vault or a suitable password-derived key manager; do not store it
-next to ciphertext. On Windows place the store inside an ACL-protected directory.
-The library checks owner-only permissions on POSIX. Example using a host-owned
-vault (`vault` implements `get`, `set` and `delete`):
+`UniversalProviderClient` is the shared boundary for new integrations. It uses
+one request/result shape while retaining provider-native JSON controls. Model IDs
+are explicit and dynamic: no latest model is silently substituted. LoRA,
+ControlNet, masks, seeds, voice IDs and other native controls survive intact;
+the selected model must actually support those controls.
 
 ```python
-from flowproviders import HostedProviderClient, ProviderConfiguration
+from flowproviders import InferenceRequest, UniversalProviderClient
 
-config = ProviderConfiguration.configure("openai", {}, store=vault)
-client = HostedProviderClient(config.resolve_secret)
-try:
-    adapter = client.adapter("openai")
-    fields = adapter.configuration_schema()
-    models = adapter.list_models()  # metadata GETs; no generation
-    for model in models:
-        quote = adapter.get_model_cost(model.model, catalog=models)
-        print(model.model, None if quote is None else quote.to_dict())
-finally:
-    client.close()
+def authorize(request):
+    # Invoke the host application's existing disclosure and budget policy.
+    # Raise to deny; returning None permits the request.
+    policy.authorize_provider_request(request.to_dict())
+
+with UniversalProviderClient(authorize=authorize) as providers:
+    # Reads GROQ_API_KEY, or inject your existing encrypted secret resolver.
+    result = providers.submit(InferenceRequest(
+        provider="groq", operation="chat", model=selected_model,
+        inputs={"messages": [{"role": "user", "content": "Explain this code"}]},
+        parameters={"max_completion_tokens": 1024},
+    ))
+    print(result.output)  # Complete native response, with separate usage metadata.
 ```
 
-For a compatible service supply `compatible_service=config.compatible_service`
-to `HostedProviderClient`. A caller wishing to generate must also supply an
-`authorize` callback that enforces its own policy and reservations. No adapter
-may select arbitrary URLs from prompts, retry a paid call implicitly, or follow
-redirects. Secret references are resolved after authorization on generation.
+| Method | Purpose |
+|---|---|
+| `providers(operation=...)` / `adapter(id).capabilities` | Discover implemented operation families. |
+| `access_routes()` / `access_plan(id)` | Inspect free offers, prerequisites and executable versus external routes. |
+| `list_models(id)` | Fetch a bounded live model catalogue where a documented endpoint exists. |
+| `submit(request)` | Make exactly one native inference submission. |
+| `poll(result)` / `wait(result)` | Resume an existing remote job without resubmitting it. |
+| `run(request)` | Submit once and wait for a supported asynchronous job. |
+| `cancel(result)` | Request documented remote cancellation; acknowledgement does not guarantee a refund. |
+| `list_tools(id)` / `call_tool(id, name, arguments)` | Discover and use official OAuth MCP tools. |
+| `download(artifact, path, allowed_hosts=...)` | Save bytes or fetch an explicitly approved CDN without provider credentials. |
 
-## Prices and availability
+Operations include chat, Responses, embeddings, reranking, moderation, OCR, image
+generation/editing/upscaling/background removal, speech synthesis/transcription,
+audio and music generation, video generation/analysis, 3D and specialist Hume
+analysis. Every provider declares its implemented subset. A protocol capability
+does not qualify every model at that provider for the operation.
 
-Rates are integer USD micro-units per million text tokens, with timestamp and
-source URL. xAI's documented token-rate fields in its model catalogue are
-normalized to that unit; unknown and missing values stay unknown. For providers
-without a verified machine-readable tariff field, load an exact-model rate card
-with `PriceBook.from_records(...)` and supply it to `client.adapter(provider,
-prices=book)`. The input is a list of records, each with `provider`, `model` and
-`price`; `price` is the `ModelPrice` constructor fields, including `source` set
-to `rate_card`, `observed_at` (timezone-aware ISO-8601), and `source_url`. Rates
-should be checked against the provider's pricing page and refreshed by the host.
+Universal submissions use buffered HTTP and asynchronous jobs. The original
+`HostedProviderClient.stream` remains the bounded incremental text API; realtime
+audio/video protocols are not advertised by the new interface.
 
-`ModelPrice.estimate(input_tokens, output_tokens)` returns an integer micro-USD
-estimate or `None`, not an invoice. Cache premiums, discounts, tools, media,
-taxes and special billing modes can differ. Known long-context thresholds have
-separate rates. No wildcard rate cards are used. Provider-catalogue prices take
-precedence over manually supplied rate cards. Model availability here means
-listed by the authenticated account's catalogue, not guaranteed execution or
-capacity. Discovery never grants access to generation or changes Potbot's
-operator rate ceilings. Potbot exposes the two separately in its model directory.
+See the complete [provider and access coverage](docs/provider-coverage.md),
+[native request guide](docs/universal-providers.md),
+[RasterMoves integration example](examples/rastermoves_backend.py), and
+[original text API](docs/legacy-text-api.md).
 
-Price sources: [OpenAI](https://openai.com/api/pricing/),
-[Anthropic](https://platform.claude.com/docs/en/about-claude/pricing),
-[Gemini](https://ai.google.dev/gemini-api/docs/pricing),
-[xAI model API](https://docs.grok.com/developers/rest-api-reference/inference/models),
-[EvoLink](https://evolink.ai/pricing). No current prices are hard-coded.
+## Specialist media and durable jobs
 
-## Host responsibilities
+The native media adapters implement fal, Replicate, Runway, Meshy, Tripo, Leonardo,
+Recraft, Krea, Adobe Firefly, PixAI and Tensor.Art TAMS. Audio adapters include
+ElevenLabs, Deepgram, AssemblyAI, current Hume services and Xiaomi MiMo. General
+model APIs also expose their documented media operations.
 
-Potbot retains local Ollama deployment, credentials and controller authorization,
-trusted output schemas, tool admission, budget reservation, conservative
-accounting, discovery caching and API setup. The independent library does not
-import Potbot. Its compatibility exception and canonical serialization modules
-preserve the original error classes and request fingerprints across the boundary.
+```python
+from flowproviders import InferenceRequest, InferenceResult, JobWaitTimeout
 
+job = providers.submit(InferenceRequest(
+    "fal", "image_generation", selected_fal_endpoint,
+    inputs={"prompt": prompt},
+    parameters=native_model_parameters,  # Includes supported LoRA controls.
+))
+saved_job = job.to_dict()  # Persist before waiting.
+try:
+    finished = providers.wait(job, timeout=600)
+except JobWaitTimeout as error:
+    saved_job = error.result.to_dict()  # Remote work may still be running.
 
-Developer setup: see [cross-platform repository hygiene](docs/repository-hygiene.md).
+# After a restart, restore and poll this job; do not submit it again.
+restored = InferenceResult.from_dict(saved_job)
+updated = providers.poll(restored)
+```
+
+`JobWaitTimeout` and `JobWaitCancelled` retain `.result`. Polling errors from
+`wait` also retain the latest `.result`. Callback/webhook-only jobs return their
+handle immediately from `run`; the host receives the eventual webhook. Polling
+honours documented intervals and numeric `Retry-After`, without automatic retries
+of failed requests. Results retain provider-reported usage, credits and available
+rate-limit headers. Unknown price or account balance stays unknown.
+
+`InputFile` carries bounded bytes and a MIME type. Codecs use multipart, raw upload
+or native inline media where documented. Unsupported file shapes fail before
+dispatch. Many media engines require an already uploaded URL or file ID; the
+library does not invent upload endpoints. Outputs can contain multiple image,
+audio, video or 3D artifacts. `to_dict(include_data=True)` persists embedded bytes
+as base64, and `InferenceResult.from_dict` restores a saved handle.
+
+## Free access and official MCP
+
+The directory accounts for all **109 researched offers** from **19 December
+2026**: recurring free quotas, trials, grants, consumer apps, demos, compute offers
+and exclusions. The original sources and constraints remain bundled in
+[access_routes.json](src/flowproviders/data/access_routes.json). There are **135
+provider profiles**, including **54 API profiles and 5 official MCP profiles**.
+These counts are not a claim of 109 executable free APIs.
+
+A vendor's free consumer quota and its developer API balance are separate.
+Recraft, Meshy, Tripo Studio and Leonardo have official OAuth MCP connections that
+can use eligible product credits. Ideogram's MCP is included with free-credit
+eligibility marked unverified. The host obtains and refreshes OAuth access tokens
+through supported sign-in, then supplies a vault reference or the declared
+`*_MCP_ACCESS_TOKEN` variable. FlowProviders initializes the MCP session, discovers
+tool schemas and executes the explicitly selected tool. It does not handle login
+or refresh tokens, select paid tools automatically or bypass subscription gates.
+
+Consumer-only sites and official coding clients expose an access plan. They do
+not fall back to separately billed developer APIs. A host can register an explicit
+`external_handlers={provider_id: handler}` integration for an official client;
+the handler returns a typed result and remains subject to authorization. Retired,
+unavailable and unverified access offers stay visible with their status.
+
+## Gradio, local models and free compute
+
+Gradio demos require the exact app URL, named endpoint and native positional
+`data` array from the app's API page. Browser-specific ZeroGPU authentication and
+quota requirements are not bypassed. Local Ollama uses the distinct
+`ollama-local` profile and an explicit loopback endpoint; the legacy `ollama`
+identity in the text API keeps its original semantics.
+
+Colab, Kaggle, Modal, other compute platforms and browser-local runtimes need an
+operator-managed inference bridge. Their free compute allowance is not itself a
+model endpoint. The optional `BridgeApplication` WSGI adapter serves the documented
+bridge contract around a real host-owned model handler. The host owns model
+installation, GPU allocation, job persistence and any runtime-specific licences.
+
+## Authentication, endpoints and downloads
+
+The application supplies `authorize(request)` before inference, job actions and
+credential resolution. Existing encrypted vault references and environment names
+remain compatible. `configuration_schema(id)` exposes provider keys/tokens and
+required public options such as Cloudflare `account_id`, Adobe `client_id` and a
+bridge `endpoint_url`. Pass configured public options to
+`UniversalProviderClient(options={config.provider: config.options}, ...)` and
+`config.resolve_secret` as the resolver. Credentials are never retained in public
+configuration or job metadata.
+
+Built-in API roots are fixed. Additional deployments use a new `ProviderSpec`
+identity, or a local/Gradio/bridge profile with an explicit `endpoint_url`.
+Literal loopback HTTP is allowed for configured local runtimes; other roots
+require HTTPS. No redirects, implicit paid-call retries, account rotation or
+paid fallback are performed.
+
+Returned control URLs stay within the approved API origin and root. For an
+account-specific regional control host such as Adobe Firefly, pass an exact host
+in `control_hosts={"firefly": ("your-regional-host.adobe.io",)}` after verifying
+your provider configuration. Wildcards are rejected; additional control hosts
+require HTTPS on port 443. Artifact CDN hosts use the separate
+`download(..., allowed_hosts=(... ,))` setting and receive no provider credential,
+cookie or inherited client authorization header.
+
+## Command line
+
+```sh
+python -m flowproviders providers --operation image_upscale
+python -m flowproviders offers
+python -m flowproviders schema cloudflare
+python -m flowproviders plan recraft-mcp
+python -m flowproviders models openrouter
+python -m flowproviders tools recraft-mcp
+python -m flowproviders submit request.json > job.json
+python -m flowproviders poll job.json > updated-job.json
+python -m flowproviders download updated-job.json image.png --allow-host approved.cdn.example
+```
+
+The explicit inference/job CLI commands are operator actions. Embedded apps
+instead use their own authorization policy. Keep credentials in the vault or
+environment; pass only public options using `--options options.json` before the
+subcommand. CLI file descriptors use
+`files: {"file": {"path": "audio.wav", "mime_type": "audio/wav"}}`, relative to the
+request document. `--include-data` includes binary artifact bytes in result JSON.
+
+## Compatibility and validation
+
+The original `HostedProviderClient`, `ProviderSelection`, `ProviderRequest`,
+`CompatibleService`, pricing and streaming contracts are retained. Existing
+native provider IDs, vault references, environment names and text/media boundary
+checks keep their semantics. New consumers use `UniversalProviderClient`; existing
+Potbot integrations can migrate incrementally without replacing their vault.
+
+Tests cover native wire contracts, authorization and credential isolation,
+multipart/binary input and output, asynchronous jobs, MCP lifecycle, Gradio SSE,
+provider catalogue integrity, local bridges and the existing text API. They use
+mocked HTTP and in-memory WSGI; they do not prove live account entitlement or
+provider availability. Live paid model calls are not part of the test suite.
