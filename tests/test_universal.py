@@ -286,3 +286,24 @@ def test_cli_discovery_and_explicit_relative_file_inputs(tmp_path, capsys):
 def test_native_parameter_collision_is_not_silently_overwritten():
     with pytest.raises(InvalidInputError):
         InferenceRequest("groq", "chat", inputs={"prompt": "one"}, parameters={"prompt": "two"})
+
+
+def test_cli_progress_preserves_json_stdout(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from flowproviders import cli
+    class Client:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def run(self, request, on_update):
+            assert 'submitting explicit inference request' in capsys.readouterr().err
+            on_update(SimpleNamespace(status="running"))
+            return SimpleNamespace(to_dict=lambda **kw: {"status": "succeeded"})
+    monkeypatch.setattr(cli, "UniversalProviderClient", Client)
+    path = tmp_path/"request.json"
+    path.write_text(json.dumps({"provider": "openrouter", "operation": "chat", "model": "fixture", "inputs": {"prompt": "private"}}))
+    assert main(["--progress", "run", str(path)]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out) == {"status": "succeeded"}
+    assert "provider job status: running" in output.err
+    assert "private" not in output.err
