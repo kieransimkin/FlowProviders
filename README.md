@@ -209,3 +209,7 @@ multipart/binary input and output, asynchronous jobs, MCP lifecycle, Gradio SSE,
 provider catalogue integrity, local bridges and the existing text API. They use
 mocked HTTP and in-memory WSGI; they do not prove live account entitlement or
 provider availability. Live paid model calls are not part of the test suite.
+
+### Operation progress
+
+Interactive CLI and explicit --progress expose remote operation phase and existing provider polling callback status without logging request content. Default noninteractive stderr contract is retained; JSON stdout unchanged. Mocked CLI regression added.
