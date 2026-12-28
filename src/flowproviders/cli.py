@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,7 @@ def request_from_document(document: Any, *, base_directory: Path = Path.cwd()) -
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="flowproviders", description="Universal AI providers; explicit model selection and account credentials required for inference.")
     parser.add_argument("--options", metavar="JSON_FILE", help="Provider options object keyed by provider ID; no API keys")
+    parser.add_argument("--progress", action="store_true", help="Emit safe elapsed-time and provider job status to stderr (also enabled on interactive stderr)")
     parser.add_argument("--include-data", action="store_true", help="Include artifact base64 bytes in result JSON")
     commands = parser.add_subparsers(dest="command", required=True)
     providers = commands.add_parser("providers", help="List provider profiles and operations")
@@ -76,6 +78,13 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    started = time.monotonic()
+    def progress(message):
+        if args.progress or sys.stderr.isatty():
+            print(f"FlowProviders: {message} ({time.monotonic()-started:.1f}s elapsed)",
+                  file=sys.stderr, flush=True)
+    def update(result):
+        progress(f"provider job status: {result.status}")
     try:
         if args.command == "providers":
             output = [s.to_dict() for s in list_providers(args.operation, args.access)]
@@ -90,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             # Invoking an explicit inference CLI command is the operator action.
             # Embedded applications instead supply their own policy callback.
             with UniversalProviderClient(authorize=lambda request: None, options=options) as client:
+                progress(f"starting {args.command}")
                 if args.command == "plan":
                     output = client.access_plan(args.provider).to_dict()
                 elif args.command == "models":
@@ -99,7 +109,8 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.command in {"submit", "run"}:
                     base = Path.cwd() if args.file == "-" else Path(args.file).resolve().parent
                     request = request_from_document(_read(args.file), base_directory=base)
-                    result = client.submit(request) if args.command == "submit" else client.run(request)
+                    progress("submitting explicit inference request")
+                    result = client.submit(request) if args.command == "submit" else client.run(request, on_update=update)
                     output = result.to_dict(include_data=args.include_data)
                 else:
                     result = InferenceResult.from_dict(_read(args.file))
@@ -110,7 +121,12 @@ def main(argv: list[str] | None = None) -> int:
                             allowed_hosts=tuple(args.allow_host), overwrite=args.overwrite)
                         output = {"path": str(path)}
                     else:
-                        output = getattr(client, args.command)(result).to_dict(include_data=args.include_data)
+                        if args.command == "wait":
+                            output = client.wait(result, on_update=update).to_dict(include_data=args.include_data)
+                        else:
+                            output = getattr(client, args.command)(result).to_dict(include_data=args.include_data)
+        if args.command not in {"providers", "offers", "schema"}:
+            progress("operation returned")
         print(json.dumps(output, ensure_ascii=False, indent=2))
         return 0
     except (JobWaitCancelled, JobWaitTimeout) as error:
