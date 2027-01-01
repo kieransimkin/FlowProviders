@@ -200,7 +200,8 @@ request document. `--include-data` includes binary artifact bytes in result JSON
 
 The original `HostedProviderClient`, `ProviderSelection`, `ProviderRequest`,
 `CompatibleService`, pricing and streaming contracts are retained. Existing
-native provider IDs, vault references, environment names and text/media boundary
+native provider IDs (including exact Cloudflare Workers AI `@cf/author/model` names),
+vault references, environment names and text/media boundary
 checks keep their semantics. New consumers use `UniversalProviderClient`; existing
 Potbot integrations can migrate incrementally without replacing their vault.
 
