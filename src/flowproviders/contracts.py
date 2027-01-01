@@ -42,6 +42,7 @@ ORIGINS = {
 CATALOG_ORIGINS = {**ORIGINS, "evolink": "https://api.evolink.ai"}
 MAX_TEXT_BYTES = 4 * 1024 * 1024
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,255}\Z")
+_CLOUDFLARE_MODEL = re.compile(r"@cf/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.:-]*\Z")
 _NON_TEXT_FAMILY = re.compile(
     r"(?:text-embedding|embedding|embeddings|gemini-embedding|dall-e|gpt-image|whisper|tts|"
     r"omni-moderation|text-moderation|evolink-moderation|imagen|veo|sora|grok-imagine|suno|"
@@ -93,7 +94,13 @@ def allowed_protocols(provider: str) -> set[str]:
 
 
 def model_name(value: object) -> str:
-    if not isinstance(value, str) or not _MODEL.fullmatch(value) or ".." in value or "//" in value:
+    if (
+        not isinstance(value, str)
+        or len(value) > 256
+        or not (_MODEL.fullmatch(value) or _CLOUDFLARE_MODEL.fullmatch(value))
+        or ".." in value
+        or "//" in value
+    ):
         raise InvalidInputError("A bounded provider model identifier is required.")
     return value
 
