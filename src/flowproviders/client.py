@@ -388,7 +388,15 @@ class HostedProviderClient:
             timeout = self._httpx.Timeout(
                 request.timeout_seconds,
                 connect=min(10, request.timeout_seconds),
-                read=min(30, request.timeout_seconds),
+                # Compatible endpoints return a complete non-streaming JSON
+                # response, so no intermediate chunks can reset an idle timer
+                # while slow reasoning is in progress. Honor their declared
+                # bounded request deadline; preserve the native stream idle cap.
+                read=(
+                    request.timeout_seconds
+                    if service is not None
+                    else min(30, request.timeout_seconds)
+                ),
                 write=min(10, request.timeout_seconds),
             )
             if before_dispatch is not None:

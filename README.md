@@ -199,8 +199,12 @@ request document. `--include-data` includes binary artifact bytes in result JSON
 ## Compatibility and validation
 
 The original `HostedProviderClient`, `ProviderSelection`, `ProviderRequest`,
-`CompatibleService`, pricing and streaming contracts are retained. Existing
-native provider IDs (including exact Cloudflare Workers AI `@cf/author/model` names),
+`CompatibleService`, pricing and streaming contracts are retained. Non-streaming
+compatible requests honor the declared bounded timeout while waiting for their
+complete JSON response; native streaming keeps its 30-second idle read cap.
+A timeout never retries a possibly dispatched inference.
+
+Existing native provider IDs (including exact Cloudflare Workers AI `@cf/author/model` names),
 vault references, environment names and text/media boundary
 checks keep their semantics. New consumers use `UniversalProviderClient`; existing
 Potbot integrations can migrate incrementally without replacing their vault.
